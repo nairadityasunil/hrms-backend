@@ -1,10 +1,11 @@
 import { db } from "./db/index";
-import { 
-  employees, attendance, leaveRequests, inventoryAssets, 
-  inventoryTickets, candidates, jobRequisitions, chatChannels, 
-  chatMessages, expenseClaims, notifications 
+import {
+  employees, attendance, leaveRequests, inventoryAssets,
+  inventoryTickets, candidates, jobRequisitions, chatChannels,
+  chatMessages, expenseClaims, notifications
 } from "./db/schema";
 import { count } from "drizzle-orm";
+import { RbacService } from "./services/RbacService";
 
 async function seed() {
   console.log("--------------------------------------------------");
@@ -12,10 +13,13 @@ async function seed() {
   console.log("--------------------------------------------------");
 
   try {
-    // Check if employees table is already populated
+    // 1. Seed RBAC, Tenant, Super Admin & Departments idempotently
+    await RbacService.seedRbac();
+
+    // Check if employees table is already populated beyond Super Admin
     const empCount = await db.select({ value: count() }).from(employees);
-    if (empCount[0].value > 0) {
-      console.log(`ℹ️ Database already contains ${empCount[0].value} employee records. Skipping duplicate seeding.`);
+    if (empCount[0].value > 1) {
+      console.log(`ℹ️ Database already contains ${empCount[0].value} employee records. Skipping duplicate employee seeding.`);
       process.exit(0);
     }
 

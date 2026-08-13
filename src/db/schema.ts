@@ -14,6 +14,8 @@ export const employees = pgTable("employees", {
   email: varchar("email", { length: 255 }).notNull().unique(),
   phone: varchar("phone", { length: 50 }),
   dept: varchar("dept", { length: 100 }).notNull(),
+  departmentId: integer("department_id"),
+  subDepartmentId: integer("sub_department_id"),
   designation: varchar("designation", { length: 100 }).notNull(),
   location: varchar("location", { length: 100 }),
   manager: varchar("manager", { length: 100 }),
@@ -461,5 +463,33 @@ export const atsCandidates = pgTable("ats_candidates", {
   communicationLog: jsonb("communication_log").default([]),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// 33. Departments Table (Hierarchy: Main Department -> Sub Department)
+export const departments = pgTable("departments", {
+  id: serial("id").primaryKey(),
+  tenantId: varchar("tenant_id", { length: 50 }).default("default_tenant").notNull(),
+  name: text("name").notNull(),
+  shortName: varchar("short_name", { length: 20 }),
+  parentDepartmentId: integer("parent_department_id"),
+  status: varchar("status", { length: 20 }).default("Active").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  unique("uq_departments_tenant_short_name").on(table.tenantId, table.shortName)
+]);
+
+// 34. Employee ID Counter Table (Atomic sequence tracking by tenant + main department + year)
+export const employeeIdCounters = pgTable("employee_id_counters", {
+  id: serial("id").primaryKey(),
+  tenantId: varchar("tenant_id", { length: 50 }).default("default_tenant").notNull(),
+  departmentId: integer("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  year: integer("year").notNull(),
+  sequence: integer("sequence").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  unique("uq_emp_counter_tenant_dept_year").on(table.tenantId, table.departmentId, table.year)
+]);
+
 
 

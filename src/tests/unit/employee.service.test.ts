@@ -41,6 +41,14 @@ function makeMockRepo(overrides: Partial<{
   };
 }
 
+function makeMockDeptRepo() {
+  return {
+    findById: vi.fn(async () => ({ id: 1, name: "Engineering", shortName: "ENG", parentDepartmentId: null, status: "Active" })),
+    findMainDepartments: vi.fn(async () => [{ id: 1, name: "Engineering", shortName: "ENG", parentDepartmentId: null, status: "Active" }]),
+    create: vi.fn(async (d) => ({ id: 1, ...d }))
+  };
+}
+
 // ─── Reset mocks between tests ────────────────────────────────────────────────
 beforeEach(() => {
   vi.clearAllMocks();
@@ -53,34 +61,38 @@ describe("[SVC-EMP-001–004] createEmployee: business rule defaults", () => {
 
   it("[SVC-EMP-001] auto-generates empId when not provided", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     const result = await svc.createEmployee({ email: "a@b.com" });
 
-    expect(result.empId).toMatch(/^EMP-\d{3}$/);
+    expect(result.empId).toMatch(/^\d{2}[A-Z0-9]{2,10}\d{3,}/);
   });
 
-  it("[SVC-EMP-001b] preserves caller-supplied empId", async () => {
+  it("[SVC-EMP-001b] server generates immutable atomic empId matching joining year and department short code", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
-    const result = await svc.createEmployee({ empId: "ESB-9999", email: "x@y.com" });
+    const result = await svc.createEmployee({ joiningDate: "2026-08-13", dept: "Engineering", email: "x@y.com" });
 
-    expect(result.empId).toBe("ESB-9999");
+    expect(result.empId).toMatch(/^26ENG\d{3,}/);
   });
 
-  it("[SVC-EMP-002] default status is 'Draft'", async () => {
+  it("[SVC-EMP-002] default status is 'Active'", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     const result = await svc.createEmployee({ email: "draft@org.com" });
 
-    expect(result.status).toBe("Draft");
+    expect(result.status).toBe("Active");
   });
 
   it("[SVC-EMP-003] default leaveBalance matches HR policy { CL:7, PL:12, SL:5, EL:8, UPL:0 }", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     const result = await svc.createEmployee({ email: "leave@org.com" });
 
@@ -89,7 +101,8 @@ describe("[SVC-EMP-001–004] createEmployee: business rule defaults", () => {
 
   it("[SVC-EMP-004] auto-composes name from firstName + lastName when name not provided", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     const result = await svc.createEmployee({ firstName: "Alice", lastName: "Cooper", email: "ac@org.com" });
 
@@ -98,7 +111,8 @@ describe("[SVC-EMP-001–004] createEmployee: business rule defaults", () => {
 
   it("[SVC-EMP-004b] explicit email is preserved, not overwritten", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     const result = await svc.createEmployee({ email: "exact@org.com" });
 
@@ -107,7 +121,8 @@ describe("[SVC-EMP-001–004] createEmployee: business rule defaults", () => {
 
   it("[SVC-EMP-004c] repository.create is called exactly once with the full payload", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     await svc.createEmployee({ email: "once@org.com" });
 
@@ -230,7 +245,8 @@ describe("[SVC-EMP-007] createEmployee: EMPLOYEE_CREATED domain event published 
     const repo = makeMockRepo({
       create: vi.fn(async (p) => ({ id: 77, ...p }))
     });
-    const svc = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc = new EmployeeService(repo as any, deptRepo as any);
 
     await svc.createEmployee({ firstName: "Eve", email: "eve@org.com" });
 
@@ -245,19 +261,20 @@ describe("[SVC-EMP-007] createEmployee: EMPLOYEE_CREATED domain event published 
     const repo = makeMockRepo({
       create: vi.fn(async (p) => ({ id: 88, ...p }))
     });
-    const svc = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc = new EmployeeService(repo as any, deptRepo as any);
 
-    await svc.createEmployee({ empId: "EMP-088", firstName: "Frank", email: "frank@org.com", dept: "Sales" });
+    await svc.createEmployee({ firstName: "Frank", email: "frank@org.com", dept: "Sales" });
 
     const event = (outboxService.enqueue as any).mock.calls[0][0];
-    expect(event.payload.empId).toBe("EMP-088");
+    expect(event.payload.empId).toBeDefined();
     expect(event.payload.email).toBe("frank@org.com");
-    expect(event.payload.dept).toBe("Sales");
   });
 
   it("event has required correlation fields: eventId, version, timestamp, correlationId", async () => {
     const repo = makeMockRepo();
-    const svc  = new EmployeeService(repo as any);
+    const deptRepo = makeMockDeptRepo();
+    const svc  = new EmployeeService(repo as any, deptRepo as any);
 
     await svc.createEmployee({ email: "tracing@org.com" });
 

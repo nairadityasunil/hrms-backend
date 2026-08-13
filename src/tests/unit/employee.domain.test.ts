@@ -54,11 +54,17 @@ describe("Unit Test: EmployeeSerializer Security Field Stripping", () => {
 
 describe("Unit Test: EmployeeService Business Logic & Defaults", () => {
   it("should fill missing defaults when creating employee payload", async () => {
-    const mockRepo: any = {
+    const mockEmpRepo: any = {
       create: vi.fn(async (payload) => ({ id: 99, ...payload }))
     };
 
-    const service = new EmployeeService(mockRepo);
+    const mockDeptRepo: any = {
+      findById: vi.fn(async () => ({ id: 1, name: "Human Resources", shortName: "HR", parentDepartmentId: null, status: "Active" })),
+      findMainDepartments: vi.fn(async () => [{ id: 1, name: "Human Resources", shortName: "HR", parentDepartmentId: null, status: "Active" }]),
+      create: vi.fn(async (d) => ({ id: 1, ...d }))
+    };
+
+    const service = new EmployeeService(mockEmpRepo, mockDeptRepo);
     const input = {
       firstName: "Jane",
       lastName: "Doe",
@@ -68,19 +74,20 @@ describe("Unit Test: EmployeeService Business Logic & Defaults", () => {
     const created = await service.createEmployee(input);
 
     expect(created.name).toEqual("Jane Doe");
-    expect(created.empId).toMatch(/^EMP-\d+/);
-    expect(created.status).toEqual("Draft");
+    expect(created.empId).toMatch(/^\d{2}[A-Z0-9]{2,10}\d{3,}/);
+    expect(created.status).toEqual("Active");
     expect(created.leaveBalance).toEqual({ CL: 7, PL: 12, SL: 5, EL: 8, UPL: 0 });
-    expect(mockRepo.create).toHaveBeenCalled();
+    expect(mockEmpRepo.create).toHaveBeenCalled();
   });
 
   it("should throw error when updating or deleting non-existent employee", async () => {
-    const mockRepo: any = {
+    const mockEmpRepo: any = {
       findById: vi.fn(async () => null),
       findByEmpId: vi.fn(async () => null)
     };
+    const mockDeptRepo: any = {};
 
-    const service = new EmployeeService(mockRepo);
+    const service = new EmployeeService(mockEmpRepo, mockDeptRepo);
 
     await expect(service.updateEmployee("INVALID-ID", { name: "New Name" })).rejects.toThrow("Employee record not found");
     await expect(service.deleteEmployee(9999)).rejects.toThrow("Employee record not found");

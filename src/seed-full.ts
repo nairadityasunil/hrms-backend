@@ -1,16 +1,16 @@
 import { db } from "./db/index";
-import { 
-  employees, attendance, leaveRequests, inventoryAssets, 
-  inventoryTickets, candidates, jobRequisitions, chatChannels, 
-  chatMessages, expenseClaims, notifications 
+import {
+  employees, attendance, leaveRequests, inventoryAssets,
+  inventoryTickets, candidates, jobRequisitions, chatChannels,
+  chatMessages, expenseClaims, notifications
 } from "./db/schema";
 import { count } from "drizzle-orm";
 
 // 75 Employee Names
 const NAMES = [
-  "Riya Shah", "Kunal Mehta", "Ananya Iyer", "Devansh Patel", 
-  "Priya Nair", "Aarav Sharma", "Neha Joshi", "Rohan Verma", 
-  "Ishita Rao", "Siddharth Kapoor", "Meera Desai", "Arjun Malhotra", 
+  "Riya Shah", "Kunal Mehta", "Ananya Iyer", "Devansh Patel",
+  "Priya Nair", "Aarav Sharma", "Neha Joshi", "Rohan Verma",
+  "Ishita Rao", "Siddharth Kapoor", "Meera Desai", "Arjun Malhotra",
   "Tanvi Bhatt", "Yash Trivedi", "Karan Oza", "Simran Kaur",
   "Aditya Sen", "Pooja Hegde", "Vikram Malhotra", "Sneha Kulkarni",
   "Rohit Saxena", "Kavya Reddy", "Abhinav Varma", "Rahul Deshmukh",
@@ -45,12 +45,16 @@ const DESIGNATIONS: { [key: string]: string } = {
 const INITIAL_HR_EXECUTIVES = ["Riya Shah", "Neha Joshi", "Priya Nair", "Tanvi Bhatt", "Ananya Iyer"];
 const SKILLSET = ["React", "Node.js", "Angular", "Flutter", "QA Automation", "UI/UX", "DevOps", "AI/ML", "Product Management", "Python"];
 
+import { RbacService } from "./services/RbacService";
+
 async function runFullSeed() {
   console.log("==================================================");
   console.log("🌱 SEEDING COMPLETE MOCK DATASET INTO SUPABASE POSTGRESQL");
   console.log("==================================================");
 
   try {
+    // 0. Seed RBAC, Tenant, Super Admin & Departments idempotently
+    await RbacService.seedRbac();
     // 1. Seed Employees (75 records)
     console.log("1. Seeding 75 Employees...");
     const empRecords = NAMES.map((name, i) => {
@@ -68,7 +72,7 @@ async function runFullSeed() {
       const cleanEmailName = name.toLowerCase().replace(/[^a-z0-9]/g, ".").replace(/\.+/g, ".");
       const deptCode = dept.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
       const formattedEmpId = `2026${deptCode}${String(i).padStart(4, "0")}`;
-      
+
       return {
         empId: formattedEmpId,
         name,
@@ -112,11 +116,11 @@ async function runFullSeed() {
     console.log("2. Seeding Attendance History...");
     const attRecords: any[] = [];
     const attStatuses = ["Present", "Present", "Present", "Late", "WFH", "Absent", "Leave", "Present", "Present", "Late"];
-    
+
     for (let day = 1; day <= 16; day++) {
       const dayStr = day < 10 ? `0${day}` : `${day}`;
       const dateStr = `2026-07-${dayStr}`;
-      
+
       for (let i = 0; i < 20; i++) {
         const st = attStatuses[(i + day) % attStatuses.length];
         attRecords.push({

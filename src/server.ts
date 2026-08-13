@@ -14,6 +14,7 @@ import { ExpenseRoutes } from "./routes/ExpenseRoutes";
 import { NotificationRoutes } from "./routes/NotificationRoutes";
 import { AiRoutes } from "./routes/AiRoutes";
 import { SuperAdminRoutes } from "./routes/SuperAdminRoutes";
+import { DepartmentRoutes } from "./routes/DepartmentRoutes";
 import { RbacService } from "./services/RbacService";
 
 // Instantiate all route objects to pass into App constructor
@@ -21,6 +22,7 @@ const routes = [
   new HealthRoutes(),
   new AuthRoutes(),
   new EmployeeRoutes(),
+  new DepartmentRoutes(),
   new AttendanceRoutes(),
   new LeaveRoutes(),
   new InventoryRoutes(),

@@ -1,8 +1,8 @@
 import { db, DatabaseService } from "../db/index";
 import { 
-  roles, permissions, rolePermissions, employees, employeeRoles 
+  roles, permissions, rolePermissions, employees, employeeRoles, tenants, departments 
 } from "../db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, and } from "drizzle-orm";
 import { PasswordService } from "../utils/PasswordService";
 import { logger } from "../utils/logger";
 import { cacheService } from "../cache/CacheService";
@@ -169,26 +169,126 @@ export class RbacService {
       }
 
       // 4. Populate default password and roles directly on existing employees
+      const superAdminEmail = process.env.SUPER_ADMIN_EMAIL || "superadmin@esparkbiz.com";
+      const superAdminPass = process.env.SUPER_ADMIN_PASSWORD || "Password@123";
+      const superAdminFirstName = process.env.SUPER_ADMIN_FIRST_NAME || "Super";
+      const superAdminLastName = process.env.SUPER_ADMIN_LAST_NAME || "Admin";
+
       const defaultPasswordHash = await PasswordService.hashPassword("Password@123");
+      const superAdminPasswordHash = await PasswordService.hashPassword(superAdminPass);
+
       const empRoleObj = allRoles.find(r => r.name === "Employee");
       const superAdminRoleObj = allRoles.find(r => r.name === "Super Admin");
 
-      // 4a. Ensure Default Super Admin Account exists (empId: 2026ADM0000)
-      let [superAdminEmp] = await db.select().from(employees).where(eq(employees.empId, "2026ADM0000"));
+      // 4a. Ensure Default Organization/Tenant exists
+      const [existingTenant] = await db.select().from(tenants).where(eq(tenants.id, "default_tenant"));
+      if (!existingTenant) {
+        await db.insert(tenants).values({
+          id: "default_tenant",
+          name: "eSparkBiz Technologies",
+          domain: "esparkbiz.com",
+          status: "Active",
+          adminEmail: superAdminEmail,
+          maxUsers: 500
+        });
+      } else if (!existingTenant.adminEmail) {
+        await db.update(tenants).set({ adminEmail: superAdminEmail }).where(eq(tenants.id, "default_tenant"));
+      }
+
+      // 4b. Ensure Default Main Departments and Sub-Departments exist
+      const defaultMainDepts = [
+        { name: "Human Resources", shortName: "HR" },
+        { name: "Finance", shortName: "FIN" },
+        { name: "Engineering", shortName: "ENG" },
+        { name: "Quality Assurance", shortName: "QA" },
+        { name: "Design", shortName: "DES" },
+        { name: "Product", shortName: "PRD" },
+        { name: "Information Technology", shortName: "IT" }
+      ];
+
+      const createdMainDepts: Record<string, any> = {};
+      for (const mDept of defaultMainDepts) {
+        let [existingDept] = await db
+          .select()
+          .from(departments)
+          .where(and(eq(departments.shortName, mDept.shortName), eq(departments.tenantId, "default_tenant")));
+
+        if (!existingDept) {
+          const [created] = await db.insert(departments).values({
+            tenantId: "default_tenant",
+            name: mDept.name,
+            shortName: mDept.shortName,
+            parentDepartmentId: null,
+            status: "Active"
+          }).returning();
+          existingDept = created;
+        }
+        createdMainDepts[mDept.shortName] = existingDept;
+      }
+
+      const defaultSubDepts = [
+        { name: "Recruitment", parentShortName: "HR" },
+        { name: "Payroll", parentShortName: "HR" },
+        { name: "Employee Relations", parentShortName: "HR" },
+        { name: "Accounts Payable", parentShortName: "FIN" },
+        { name: "Audit", parentShortName: "FIN" },
+        { name: "Frontend Development", parentShortName: "ENG" },
+        { name: "Backend Development", parentShortName: "ENG" },
+        { name: "QA Automation", parentShortName: "QA" }
+      ];
+
+      for (const sDept of defaultSubDepts) {
+        const parent = createdMainDepts[sDept.parentShortName];
+        if (parent) {
+          const [existingSub] = await db
+            .select()
+            .from(departments)
+            .where(and(eq(departments.name, sDept.name), eq(departments.parentDepartmentId, parent.id), eq(departments.tenantId, "default_tenant")));
+
+          if (!existingSub) {
+            await db.insert(departments).values({
+              tenantId: "default_tenant",
+              name: sDept.name,
+              shortName: null,
+              parentDepartmentId: parent.id,
+              status: "Active"
+            });
+          }
+        }
+      }
+
+      // 4c. Ensure Default Super Admin Account exists (by email or empId 2026ADM0000)
+      let [superAdminEmp] = await db.select().from(employees).where(eq(employees.email, superAdminEmail));
+      if (!superAdminEmp) {
+        [superAdminEmp] = await db.select().from(employees).where(eq(employees.empId, "2026ADM0000"));
+      }
+
+      const hrDept = createdMainDepts["HR"];
+
       if (!superAdminEmp) {
         const [created] = await db.insert(employees).values({
           empId: "2026ADM0000",
-          name: "Super Admin",
-          firstName: "Super",
-          lastName: "Admin",
-          email: "superadmin@esparkbiz.com",
-          dept: "Administration",
+          name: `${superAdminFirstName} ${superAdminLastName}`,
+          firstName: superAdminFirstName,
+          lastName: superAdminLastName,
+          email: superAdminEmail,
+          dept: hrDept ? hrDept.name : "Human Resources",
+          departmentId: hrDept ? hrDept.id : null,
           designation: "Super Administrator",
           status: "Active",
-          passwordHash: defaultPasswordHash,
+          passwordHash: superAdminPasswordHash,
           tenantId: "default_tenant"
         }).returning();
         superAdminEmp = created;
+      } else {
+        // Ensure email/password updated if changed in env
+        await db.update(employees)
+          .set({
+            email: superAdminEmail,
+            passwordHash: superAdminPasswordHash,
+            departmentId: hrDept ? hrDept.id : superAdminEmp.departmentId
+          })
+          .where(eq(employees.id, superAdminEmp.id));
       }
 
       const allEmpRoles = await db.select().from(employeeRoles);
@@ -213,7 +313,7 @@ export class RbacService {
             .where(eq(employees.id, emp.id));
         }
 
-        const targetRoleId = emp.empId === "2026ADM0000" ? superAdminRoleObj?.id : empRoleObj?.id;
+        const targetRoleId = (emp.id === superAdminEmp.id || emp.empId === "2026ADM0000") ? superAdminRoleObj?.id : empRoleObj?.id;
         if (targetRoleId && !existingEmpRolePairs.has(`${emp.id}:${targetRoleId}`)) {
           newEmpRoleValues.push({ employeeId: emp.id, roleId: targetRoleId });
           existingEmpRolePairs.add(`${emp.id}:${targetRoleId}`);
